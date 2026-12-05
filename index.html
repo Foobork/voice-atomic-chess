@@ -1396,7 +1396,10 @@
           if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
             walkingMode = false;
             releaseWakeLock();
-            parseFeedbackEl.textContent = 'Microphone blocked. Open this page over HTTPS in Safari/Chrome and allow mic access.';
+            const hint = e.error === 'service-not-allowed'
+              ? 'iOS Dictation is disabled or blocked (error: service-not-allowed). Enable Settings → General → Keyboard → Enable Dictation, and open in Safari.'
+              : 'Mic permission denied (error: not-allowed). Tap the address bar icon → Website Settings → Microphone → Allow (and open in Safari).';
+            parseFeedbackEl.textContent = hint;
             updateWalkUI();
           } else if (e.error === 'no-speech' || e.error === 'aborted') {
             if (walkingMode && !isSpeaking) scheduleRecognitionStart(260);
@@ -1422,14 +1425,24 @@
 
     function startWalkingMode() {
       if (!SpeechRec) {
-        parseFeedbackEl.textContent = 'SpeechRecognition is not supported in this browser. Use Safari on iOS or Chrome.';
+        parseFeedbackEl.textContent = 'SpeechRecognition is not supported in this browser. Open this link in iPhone Safari.';
         return;
       }
       walkingMode = true;
       getAudioCtx(); // Unlock iOS Web Audio inside user gesture
       acquireWakeLock();
+      // Unlock iOS speechSynthesis silently inside user gesture without blocking recognition.start()
+      try {
+        if ('speechSynthesis' in window) {
+          const warm = new SpeechSynthesisUtterance('');
+          warm.volume = 0;
+          window.speechSynthesis.speak(warm);
+        }
+      } catch (_) {}
       updateWalkUI();
-      speak(`Walking mode on. ${state.turn === 1 ? 'White' : 'Black'} to move.`, true);
+      parseFeedbackEl.textContent = 'Requesting microphone… say a move like "knight to f3" or "e4".';
+      // MUST call recognition.start() synchronously inside user tap for iOS Safari!
+      startRecognitionOnce();
     }
 
     function stopWalkingMode() {
